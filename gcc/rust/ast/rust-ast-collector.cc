@@ -103,6 +103,23 @@ TokenCollector::comment (std::string comment)
   tokens.emplace_back (CollectItem::make_comment (comment));
 }
 
+
+static std::pair<TokenId, TokenId>
+get_delimiters (DelimType delim)
+{
+  switch (delim)
+    {
+    case PARENS:
+      return {LEFT_PAREN, RIGHT_PAREN};
+    case SQUARE:
+      return {LEFT_SQUARE, RIGHT_SQUARE};
+    case CURLY:
+      return {LEFT_CURLY, RIGHT_CURLY};
+    default:
+      rust_unreachable ();
+    }
+}
+
 void
 TokenCollector::describe_node (const std::string &node_name,
 			       std::function<void ()> visitor)
@@ -113,6 +130,17 @@ TokenCollector::describe_node (const std::string &node_name,
 
   tokens.push_back (CollectItem::make_end_node_description (node_name));
 }
+
+void
+TokenCollector::delimited (const DelimType delim,
+			   std::function<void ()> visitor)
+{
+  auto delimiter = get_delimters(delim);
+  push (Rust::Token::make (delimiters.first, UNDEF_LOCATION));
+  visitor();
+  push (Rust::Token::make (delimiters.second, UNDEF_LOCATION));
+}
+
 
 void
 TokenCollector::visit (Visitable &v)
@@ -1240,9 +1268,11 @@ TokenCollector::visit (TupleExpr &expr)
 {
   describe_node (std::string ("TupleExpr"), [this, &expr] () {
     visit_items_as_lines (expr.get_outer_attrs ());
-    push (Rust::Token::make (LEFT_PAREN, expr.get_locus ()));
-    visit_items_joined_by_separator (expr.get_tuple_elems (), COMMA);
-    push (Rust::Token::make (RIGHT_PAREN, UNDEF_LOCATION));
+    delimited (
+      PAREN,
+      [this, &expr] {
+	visit_items_joined_by_separator (expr.get_tuple_elems (), COMMA);
+      });
   });
 }
 
@@ -1345,11 +1375,11 @@ TokenCollector::visit (CallExpr &expr)
   describe_node (std::string ("CallExpr"), [this, &expr] () {
     visit (expr.get_function_expr ());
 
-    push (Rust::Token::make (LEFT_PAREN, UNDEF_LOCATION));
-
-    visit_items_joined_by_separator (expr.get_params (), COMMA);
-
-    push (Rust::Token::make (RIGHT_PAREN, UNDEF_LOCATION));
+    delimited (
+	PARENS,
+	[this, &expr] () {
+	  visit_items_joined_by_separator (expr.get_params (), COMMA);
+	});
   });
 }
 
@@ -2627,22 +2657,6 @@ TokenCollector::visit (ExternBlock &block)
   });
 }
 
-static std::pair<TokenId, TokenId>
-get_delimiters (DelimType delim)
-{
-  switch (delim)
-    {
-    case PARENS:
-      return {LEFT_PAREN, RIGHT_PAREN};
-    case SQUARE:
-      return {LEFT_SQUARE, RIGHT_SQUARE};
-    case CURLY:
-      return {LEFT_CURLY, RIGHT_CURLY};
-    default:
-      rust_unreachable ();
-    }
-}
-
 void
 TokenCollector::visit (MacroMatchFragment &match)
 {
@@ -2698,14 +2712,14 @@ TokenCollector::visit (MacroMatcher &matcher)
   describe_node (std::string ("MacroMatcher"), [this, &matcher] () {
     auto delimiters = get_delimiters (matcher.get_delim_type ());
 
-    push (Rust::Token::make (delimiters.first, UNDEF_LOCATION));
-
-    for (auto &item : matcher.get_matches ())
-      {
-	visit (item);
-      }
-
-    push (Rust::Token::make (delimiters.second, UNDEF_LOCATION));
+    delimited(
+	matcher.get_delim_type()
+	[this, &matcher] () {
+	  for (auto &item : matcher.get_matches ())
+	  {
+	    visit (item);
+	  }
+	});
   });
 }
 

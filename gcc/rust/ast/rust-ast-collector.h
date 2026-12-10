@@ -211,6 +211,9 @@ private:
   void describe_node (const std::string &node_name,
 		      std::function<void ()> visitor);
 
+  void delimited (const DelimType delim,
+		  std::function<void ()> visitor);
+
   void trailing_comma ();
   void newline ();
   void indentation ();
